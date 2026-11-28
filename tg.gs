@@ -1,5 +1,11 @@
 const BOT_TOKEN=PropertiesService.getScriptProperties().getProperty("BOT_TOKEN");
 const TG_URL="https://api.telegram.org/bot"+BOT_TOKEN;
+const MAIN_CHANNEL="@your_channel";
+
+function isJoined(userId){
+  const r=tg.getChatMember(MAIN_CHANNEL,userId);
+  return r.ok && ["member","administrator","creator"].includes(r.result.status);
+}
 
 function telegram(method,args){
   const r=UrlFetchApp.fetch(TG_URL+"/"+method,{
@@ -94,3 +100,91 @@ const tg={
 
   setMessageReaction:(chat_id,message_id,a)=>telegram("setMessageReaction",{chat_id,message_id,...a})
 };
+
+function sleep(ms){
+  Utilities.sleep(ms);
+}
+
+function sendMedia(chatId,media,caption="",sendType="group",protectedContent=false){
+  if(!media?.length)return [];
+
+  const results=[];
+
+  if(sendType==="separateFiles"){
+    media.forEach((m,i)=>{
+      const args={
+        chat_id:chatId,
+        [m.type]:m.file_id,
+        protect_content:protectedContent
+      };
+
+      if(i===0&&caption)args.caption=caption;
+
+      results.push(tg.raw(m.sendMethod,args));
+
+      if(i<media.length-1)sleep(1000);
+    });
+
+    return results;
+  }
+
+  for(let i=0;i<media.length;i+=10){
+    const chunk=media.slice(i,i+10);
+
+    if(chunk.length===1){
+      const m=chunk[0];
+      const args={
+        chat_id:chatId,
+        [m.type]:m.file_id,
+        protect_content:protectedContent
+      };
+
+      if(i===0&&caption)args.caption=caption;
+
+      results.push(tg.raw(m.sendMethod,args));
+      continue;
+    }
+
+    const group=chunk.map((m,j)=>({
+      type:m.type,
+      media:m.file_id,
+      ...(i===0&&j===0&&caption?{caption}: {})
+    }));
+
+    results.push(tg.raw("sendMediaGroup",{
+      chat_id:chatId,
+      media:group,
+      protect_content:protectedContent
+    }));
+  }
+
+  return results;
+}
+
+function getMedia(m){
+  if(m.photo?.length){
+    const x=m.photo[m.photo.length-1];
+    return {type:"photo",file_id:x.file_id,file:x,sendMethod:"sendPhoto"};
+  }
+  if(m.video)
+    return {type:"video",file_id:m.video.file_id,file:m.video,sendMethod:"sendVideo"};
+  if(m.audio)
+    return {type:"audio",file_id:m.audio.file_id,file:m.audio,sendMethod:"sendAudio"};
+  if(m.document)
+    return {type:"document",file_id:m.document.file_id,file:m.document,sendMethod:"sendDocument"};
+  if(m.animation)
+    return {type:"animation",file_id:m.animation.file_id,file:m.animation,sendMethod:"sendAnimation"};
+  if(m.voice)
+    return {type:"voice",file_id:m.voice.file_id,file:m.voice,sendMethod:"sendVoice"};
+  if(m.video_note)
+    return {type:"video_note",file_id:m.video_note.file_id,file:m.video_note,sendMethod:"sendVideoNote"};
+  if(m.sticker)
+    return {type:"sticker",file_id:m.sticker.file_id,file:m.sticker,sendMethod:"sendSticker"};
+  if(m.contact)
+    return {type:"contact",file:m.contact,sendMethod:"sendContact"};
+  if(m.location)
+    return {type:"location",file:m.location,sendMethod:"sendLocation"};
+  if(m.venue)
+    return {type:"venue",file:m.venue,sendMethod:"sendVenue"};
+  return null;
+}
